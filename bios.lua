@@ -1,4 +1,4 @@
--- LIGHTNING BIOS 1.3
+-- LIGHTNING BIOS 1.4
 -- Animated four-edge frame, shield emblem, hardware labels.
 -- Safe test build: does not replace EEPROM firmware.
 
@@ -20,7 +20,7 @@ if gpu then
   if ok and w and h then W, H = w, h end
 end
 
-local VERSION = "BIOS 1.3"
+local VERSION = "BIOS 1.4"
 local C = {
   black=0x07090E, panel=0x101722, panel2=0x182333,
   red=0xD7192D, darkRed=0x650D1B, gold=0xFFC928,
@@ -76,15 +76,31 @@ local function frameColor(distance)
   return C.darkRed
 end
 
-local function drawFrame(tick)
+local function drawStaticLayout()
+  -- Paint the background and panels once. Never clear the whole display per frame.
   fill(1, 1, W, H, " ", C.white, C.black)
   fill(4, 3, W - 6, H - 5, " ", C.white, C.panel)
   fill(4, 3, W - 6, 1, " ", C.white, C.darkRed)
+  put(6, 3, "LIGHTNING SYSTEMS", C.white, C.darkRed)
+  local label = VERSION .. "  |  BOOT MANAGER"
+  put(W - unicode.len(label) - 5, 3, label, C.gold, C.darkRed)
 
+  local left, right = "LIGHTNING", VERSION
+  local startL = math.max(3, math.floor((H - unicode.len(left)) / 2))
+  local startR = math.max(3, math.floor((H - unicode.len(right)) / 2))
+  for i = 1, unicode.len(left) do
+    put(2, startL + i - 1, unicode.sub(left, i, i), C.red, C.black)
+  end
+  for i = 1, unicode.len(right) do
+    put(W - 1, startR + i - 1, unicode.sub(right, i, i), C.gold, C.black)
+  end
+end
+
+local function drawFrame(tick)
+  -- Only repaint the four border rails; the center remains untouched.
   local perimeter = math.max(1, (W - 2) * 2 + (H - 2) * 2)
   local head = tick % perimeter
   local function col(pos) return frameColor((pos - head) % perimeter) end
-
   for x = 1, W do
     put(x, 1, (x == 1 or x == W) and "+" or "=", col(x - 1), C.black)
     local pBottom = (W - 1) + (H - 2) + (W - x)
@@ -95,24 +111,6 @@ local function drawFrame(tick)
     local pLeft = (W - 1) + (H - 1) + (W - 1) + (H - y)
     put(1, y, "|", col(pLeft), C.black)
     put(W, y, "|", col(pRight), C.black)
-  end
-
-  put(6, 3, "LIGHTNING SYSTEMS", C.white, C.darkRed)
-  local label = VERSION .. "  |  BOOT MANAGER"
-  put(W - unicode.len(label) - 5, 3, label, C.gold, C.darkRed)
-
-  -- Vertical branding on both side rails.
-  local left = "LIGHTNING"
-  local right = VERSION
-  local startL = math.max(3, math.floor((H - unicode.len(left)) / 2))
-  local startR = math.max(3, math.floor((H - unicode.len(right)) / 2))
-  for i = 1, unicode.len(left) do
-    local fg = ((tick + i) % 5 < 2) and C.gold or C.red
-    put(2, startL + i - 1, unicode.sub(left, i, i), fg, C.black)
-  end
-  for i = 1, unicode.len(right) do
-    local fg = ((tick + i + 2) % 5 < 2) and C.pale or C.red
-    put(W - 1, startR + i - 1, unicode.sub(right, i, i), fg, C.black)
   end
 end
 
@@ -131,6 +129,7 @@ end
 
 local function drawSplash()
   if not gpu then term.clear(); print("LIGHTNING BIOS 1.3"); return end
+  drawStaticLayout()
   for tick = 1, 28 do
     drawFrame(tick)
     drawLogo(tick)
@@ -146,6 +145,7 @@ end
 
 local function showMessage(title, lines)
   if gpu then
+    drawStaticLayout()
     drawFrame(0)
     center(7, title, C.gold, C.panel)
     for i, line in ipairs(lines) do put(7, 9 + i, tostring(line), C.white, C.panel) end
@@ -213,6 +213,7 @@ local choices = {
 }
 
 setHardwareLabels()
+drawStaticLayout()
 drawSplash()
 local selected, tick = 1, 0
 while true do
