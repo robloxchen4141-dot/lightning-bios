@@ -1,4 +1,4 @@
--- LIGHTNING BIOS 1.8
+-- LIGHTNING BIOS 1.9
 -- Animated four-edge frame, shield emblem, hardware labels.
 -- Safe test build: does not replace EEPROM firmware.
 
@@ -20,7 +20,7 @@ if gpu then
   if ok and w and h then W, H = w, h end
 end
 
-local VERSION = "BIOS 1.8"
+local VERSION = "BIOS 1.9"
 local C = {
   black=0x07090E, panel=0x101722, panel2=0x182333,
   red=0xD7192D, darkRed=0x650D1B, gold=0xFFC928,
@@ -126,11 +126,24 @@ local function paintEdge(pos, fg)
   put(x, y, ch, fg, C.black)
 end
 
-local function drawFrame()
-  if borderReady then return end
+local function drawFrame(tick)
   local perimeter = 2 * W + 2 * H - 4
-  for pos = 0, perimeter - 1 do paintEdge(pos, C.darkRed) end
-  borderReady = true
+  if not borderReady then
+    for pos = 0, perimeter - 1 do paintEdge(pos, C.darkRed) end
+    borderReady = true
+  end
+  -- Update only the animated border trail; all inner UI stays untouched.
+  if lastHead ~= nil then
+    for i = 0, trailLength do paintEdge((lastHead - i) % perimeter, C.darkRed) end
+  end
+  local head = (tick * 2) % perimeter
+  for i = trailLength, 0, -1 do
+    local distance = trailLength - i
+    local fg = distance == 0 and C.pale or distance <= 2 and C.gold
+      or distance <= 4 and C.red or C.darkRed
+    paintEdge((head - i) % perimeter, fg)
+  end
+  lastHead = head
 end
 
 local function drawLogo(tick)
@@ -246,12 +259,13 @@ setHardwareLabels()
 drawStaticLayout()
 drawSplash()
 drawLogo(0)
-local selected = 1
+local selected, tick = 1, 0
 drawMenu(selected)
 
 while true do
-
-  local _, _, char, code = event.pull("key_down")
+  tick = tick + 1
+  drawFrame(tick)
+  local _, _, char, code = event.pull(1 / 60, "key_down")
   local previous = selected
   if char then
     if char == string.byte("1") then selected = 1; choices[selected].run()
