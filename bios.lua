@@ -1,4 +1,4 @@
--- LIGHTNING BIOS 1.5
+-- LIGHTNING BIOS 1.6
 -- Animated four-edge frame, shield emblem, hardware labels.
 -- Safe test build: does not replace EEPROM firmware.
 
@@ -20,7 +20,7 @@ if gpu then
   if ok and w and h then W, H = w, h end
 end
 
-local VERSION = "BIOS 1.5"
+local VERSION = "BIOS 1.6"
 local C = {
   black=0x07090E, panel=0x101722, panel2=0x182333,
   red=0xD7192D, darkRed=0x650D1B, gold=0xFFC928,
@@ -251,14 +251,7 @@ local choices = {
   {name="RESTART COMPUTER", hint="Restart this computer", run=function() computer.shutdown(true) end}
 }
 
-setHardwareLabels()
-drawStaticLayout()
-drawSplash()
-drawLogo(0)
-local selected, tick = 1, 0
-while true do
-  tick = tick + 1
-  drawFrame(tick)
+local function drawMenu(selected)
   center(15, "SYSTEM BOOT SELECTION", C.white, C.panel)
   for i, item in ipairs(choices) do
     local y = 17 + (i - 1) * 2
@@ -268,8 +261,21 @@ while true do
   end
   center(H - 4, "W/S OR ARROWS: SELECT     ENTER: BOOT     1-3: QUICK SELECT", C.muted, C.panel)
   center(H - 2, VERSION .. "  |  SYSTEM READY", C.green, C.black)
+end
+
+setHardwareLabels()
+drawStaticLayout()
+drawSplash()
+drawLogo(0)
+local selected, tick = 1, 0
+drawMenu(selected)
+
+while true do
+  tick = tick + 1
+  drawFrame(tick)
 
   local _, _, char, code = event.pull(0.12, "key_down")
+  local previous = selected
   if char then
     if char == string.byte("1") then selected = 1; choices[selected].run()
     elseif char == string.byte("2") then selected = 2; choices[selected].run()
@@ -279,4 +285,5 @@ while true do
     elseif char == string.byte("s") or char == string.byte("S") or code == 208 then selected = math.min(#choices, selected + 1)
     end
   end
+  if selected ~= previous then drawMenu(selected) end
 end
