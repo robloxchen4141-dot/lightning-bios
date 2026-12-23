@@ -1,16 +1,53 @@
--- LIGHTNING BIOS 1.10
+-- LIGHTNING BIOS 1.11
 -- Animated four-edge frame, shield emblem, hardware labels.
--- Safe test build: does not replace EEPROM firmware.
+-- EEPROM stage-2 firmware; loaded by the compact EEPROM bootstrap.
 
-local component = require("component")
-local computer = require("computer")
-local event = require("event")
-local unicode = require("unicode")
-local term = require("term")
+-- Minimal firmware compatibility layer (no OpenOS libraries required).
+local component = component
+local computer = computer
+local rawInvoke = component.invoke
+local function proxy(address)
+  return setmetatable({}, {__index = function(_, method)
+    return function(...) return rawInvoke(address, method, ...) end
+  end})
+end
+component.proxy = component.proxy or proxy
+component.isAvailable = component.isAvailable or function(kind)
+  return component.list(kind)() ~= nil
+end
 
+local unicode = {
+  len = function(s) return #tostring(s) end,
+  sub = function(s, a, b) return string.sub(s, a, b) end
+}
+local function pull(timeout, filter)
+  if type(timeout) == "string" then filter, timeout = timeout, nil end
+  local deadline = timeout and (computer.uptime() + timeout) or nil
+  while true do
+    local wait = deadline and math.max(0, deadline - computer.uptime()) or nil
+    local signal = {computer.pullSignal(wait)}
+    if signal[1] == nil then return nil end
+    if not filter or signal[1] == filter then return table.unpack(signal) end
+    if deadline and computer.uptime() >= deadline then return nil end
+  end
+end
+local event = {pull = pull}
+local term = {
+  clear = function()
+    local ga = component.list("gpu")()
+    local sa = component.list("screen")()
+    if ga and sa then
+      local g = component.proxy(ga)
+      pcall(g.bind, sa)
+      local w, h = g.maxResolution()
+      pcall(g.setResolution, w, h)
+      pcall(g.setBackground, 0x000000)
+      pcall(g.fill, 1, 1, w, h, " ")
+    end
+  end
+}
 _G.component, _G.computer, _G.unicode = component, computer, unicode
-local okBit, bitLib = pcall(require, "bit32")
-if okBit then _G.bit32 = bitLib end
+_G.event, _G.term = event, term
 
 local gpuAddress = component.list("gpu")()
 local gpu = gpuAddress and component.proxy(gpuAddress)
@@ -20,7 +57,7 @@ if gpu then
   if ok and w and h then W, H = w, h end
 end
 
-local VERSION = "BIOS 1.10"
+local VERSION = "BIOS 1.11"
 local C = {
   black=0x07090E, panel=0x101722, panel2=0x182333,
   red=0xD7192D, darkRed=0x650D1B, gold=0xFFC928,
@@ -259,12 +296,19 @@ local function startMineOS()
   if not source then showMessage("MINEOS READ ERROR", {tostring(reason)}); return end
 
   _G.component, _G.computer, _G.unicode = component, computer, unicode
+  -- In OpenOS test mode, let MineOS resolve its own libraries from the mounted HDD.
+  if package and type(package.path) == "string" then
+    local libraryPath = "/mnt/068/Libraries/?.lua;/mnt/068/Libraries/?/init.lua;"
+    if not package.path:find("/mnt/068/Libraries/", 1, true) then
+      package.path = libraryPath .. package.path
+    end
+  end
   local okLoad, chunk = pcall(load, source, "=/OS.lua", "t", _G)
   if not okLoad or type(chunk) ~= "function" then
     showMessage("MINEOS LOAD ERROR", {tostring(chunk)})
     return
   end
-  local okRun, runError = xpcall(chunk, debug.traceback)
+  local okRun, runError = xpcall(chunk, function(err) return tostring(err) end)
   if not okRun then showMessage("MINEOS BOOT ERROR", {tostring(runError)}) end
 end
 
