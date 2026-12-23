@@ -1,4 +1,4 @@
--- LIGHTNING BIOS 1.7
+-- LIGHTNING BIOS 1.8
 -- Animated four-edge frame, shield emblem, hardware labels.
 -- Safe test build: does not replace EEPROM firmware.
 
@@ -20,7 +20,7 @@ if gpu then
   if ok and w and h then W, H = w, h end
 end
 
-local VERSION = "BIOS 1.7"
+local VERSION = "BIOS 1.8"
 local C = {
   black=0x07090E, panel=0x101722, panel2=0x182333,
   red=0xD7192D, darkRed=0x650D1B, gold=0xFFC928,
@@ -126,31 +126,11 @@ local function paintEdge(pos, fg)
   put(x, y, ch, fg, C.black)
 end
 
-local function drawFrame(tick)
-  local perimeter = math.max(1, 2 * W + 2 * H - 4)
-  if not borderReady then
-    -- Draw the complete border exactly once.
-    for pos = 0, perimeter - 1 do paintEdge(pos, C.darkRed) end
-    borderReady = true
-  end
-
-  -- Restore only the previous light trail, then paint its new position.
-  if lastHead ~= nil then
-    for i = 0, trailLength do
-      paintEdge((lastHead - i) % perimeter, C.darkRed)
-    end
-  end
-
-  local head = tick % perimeter
-  for i = trailLength, 0, -1 do
-    local distance = trailLength - i
-    local fg = distance == 0 and C.pale
-      or distance <= 2 and C.gold
-      or distance <= 4 and C.red
-      or C.darkRed
-    paintEdge((head - i) % perimeter, fg)
-  end
-  lastHead = head
+local function drawFrame()
+  if borderReady then return end
+  local perimeter = 2 * W + 2 * H - 4
+  for pos = 0, perimeter - 1 do paintEdge(pos, C.darkRed) end
+  borderReady = true
 end
 
 local function drawLogo(tick)
@@ -171,7 +151,6 @@ local function drawSplash()
   drawStaticLayout()
   drawLogo(0)
   for tick = 1, 28 do
-    drawFrame(tick)
     center(16, "INITIALIZING HARDWARE", C.white, C.panel)
     local bw = math.max(8, math.min(W - 22, 36))
     local bx = math.floor((W - bw) / 2) + 1
@@ -267,14 +246,12 @@ setHardwareLabels()
 drawStaticLayout()
 drawSplash()
 drawLogo(0)
-local selected, tick = 1, 0
+local selected = 1
 drawMenu(selected)
 
 while true do
-  tick = tick + 1
-  drawFrame(tick)
 
-  local _, _, char, code = event.pull(1 / 60, "key_down")
+  local _, _, char, code = event.pull("key_down")
   local previous = selected
   if char then
     if char == string.byte("1") then selected = 1; choices[selected].run()
