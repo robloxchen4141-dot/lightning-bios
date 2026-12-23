@@ -1,4 +1,4 @@
--- LIGHTNING BIOS 1.6
+-- LIGHTNING BIOS 1.7
 -- Animated four-edge frame, shield emblem, hardware labels.
 -- Safe test build: does not replace EEPROM firmware.
 
@@ -20,7 +20,7 @@ if gpu then
   if ok and w and h then W, H = w, h end
 end
 
-local VERSION = "BIOS 1.6"
+local VERSION = "BIOS 1.7"
 local C = {
   black=0x07090E, panel=0x101722, panel2=0x182333,
   red=0xD7192D, darkRed=0x650D1B, gold=0xFFC928,
@@ -100,7 +100,7 @@ local borderReady = false
 local lastHead = nil
 local trailLength = 7
 local function edgePoint(pos)
-  local perimeter = math.max(1, (W - 2) * 2 + (H - 2) * 2)
+  local perimeter = math.max(1, 2 * W + 2 * H - 4)
   pos = pos % perimeter
   if pos < W then
     local x = pos + 1
@@ -127,7 +127,7 @@ local function paintEdge(pos, fg)
 end
 
 local function drawFrame(tick)
-  local perimeter = math.max(1, (W - 2) * 2 + (H - 2) * 2)
+  local perimeter = math.max(1, 2 * W + 2 * H - 4)
   if not borderReady then
     -- Draw the complete border exactly once.
     for pos = 0, perimeter - 1 do paintEdge(pos, C.darkRed) end
@@ -178,7 +178,7 @@ local function drawSplash()
     fill(bx, 18, bw, 1, "-", C.line, C.panel2)
     fill(bx, 18, math.floor(bw * tick / 28), 1, "=", C.gold, C.panel2)
     center(H - 3, "LIGHTNING FIRMWARE INTERFACE", C.muted, C.panel)
-    event.pull(0.07)
+    event.pull(1 / 60)
   end
 end
 
@@ -274,7 +274,7 @@ while true do
   tick = tick + 1
   drawFrame(tick)
 
-  local _, _, char, code = event.pull(0.12, "key_down")
+  local _, _, char, code = event.pull(1 / 60, "key_down")
   local previous = selected
   if char then
     if char == string.byte("1") then selected = 1; choices[selected].run()
