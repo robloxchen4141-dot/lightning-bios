@@ -1,4 +1,4 @@
--- LIGHTNING BIOS 1.9
+-- LIGHTNING BIOS 1.10
 -- Animated four-edge frame, shield emblem, hardware labels.
 -- Safe test build: does not replace EEPROM firmware.
 
@@ -20,7 +20,7 @@ if gpu then
   if ok and w and h then W, H = w, h end
 end
 
-local VERSION = "BIOS 1.9"
+local VERSION = "BIOS 1.10"
 local C = {
   black=0x07090E, panel=0x101722, panel2=0x182333,
   red=0xD7192D, darkRed=0x650D1B, gold=0xFFC928,
@@ -188,16 +188,50 @@ local function showMessage(title, lines)
   event.pull("key_down")
 end
 
+local MINEOS_DRIVE_ID = "068d8604-cbd9-4da4-bb64-a35fb5b9cdd0"
+
 local function findMineOS()
   for address in component.list("filesystem") do
     local drive = component.proxy(address)
     if drive then
-      local ok, label = pcall(drive.getLabel)
-      if ok and label == "MineOS HDD" and drive.exists("/OS.lua") then
+      local okLabel, label = pcall(drive.getLabel)
+      local okOS, hasOS = pcall(drive.exists, "/OS.lua")
+      if (address == MINEOS_DRIVE_ID or (okLabel and label == "MineOS HDD"))
+        and okOS and hasOS then
         return address, drive
       end
     end
   end
+end
+
+local function runPOST()
+  local function statusLine(y, name, ok, detail)
+    local mark = ok and "[ OK ]" or "[ -- ]"
+    local color = ok and C.green or C.gold
+    fill(7, y, W - 12, 1, " ", C.white, C.panel)
+    put(9, y, mark, color, C.panel)
+    put(17, y, name, C.white, C.panel)
+    put(39, y, detail or (ok and "READY" or "NOT FOUND"), ok and C.muted or C.gold, C.panel)
+  end
+
+  -- POST is read-only: it checks components and the MineOS HDD without modifying files.
+  fill(6, 15, W - 10, 10, " ", C.white, C.panel)
+  center(15, "POWER-ON SELF TEST", C.gold, C.panel)
+
+  local hasGPU = component.isAvailable("gpu")
+  local hasScreen = component.isAvailable("screen")
+  local hasKeyboard = component.isAvailable("keyboard")
+  local hasEEPROM = component.isAvailable("eeprom")
+  statusLine(17, "GRAPHICS / GPU", hasGPU, hasGPU and (W .. " x " .. H) or "NOT FOUND")
+  statusLine(18, "DISPLAY", hasScreen, hasScreen and "CONNECTED" or "NOT FOUND")
+  statusLine(19, "KEYBOARD", hasKeyboard, hasKeyboard and "CONNECTED" or "NOT FOUND")
+  statusLine(20, "BIOS EEPROM", hasEEPROM, hasEEPROM and "CONNECTED" or "NOT FOUND")
+
+  local driveAddress, drive = findMineOS()
+  statusLine(21, "MINEOS HDD", drive ~= nil, drive and "DETECTED" or "NOT FOUND")
+  statusLine(22, "MINEOS /OS.lua", drive ~= nil, drive and driveAddress:sub(1, 18) or "CHECK DRIVE")
+  center(24, drive and "MINEOS DRIVE READY" or "MINEOS DRIVE NOT READY", drive and C.green or C.gold, C.panel)
+  event.pull(1.5)
 end
 
 local function readFile(proxy, path)
@@ -258,6 +292,7 @@ end
 setHardwareLabels()
 drawStaticLayout()
 drawSplash()
+runPOST()
 drawLogo(0)
 local selected, tick = 1, 0
 drawMenu(selected)
