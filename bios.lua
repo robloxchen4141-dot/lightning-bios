@@ -296,13 +296,34 @@ local function startMineOS()
   if not source then showMessage("MINEOS READ ERROR", {tostring(reason)}); return end
 
   _G.component, _G.computer, _G.unicode = component, computer, unicode
-  -- In OpenOS test mode, let MineOS resolve its own libraries from the mounted HDD.
-  if package and type(package.path) == "string" then
-    local libraryPath = "/mnt/068/Libraries/?.lua;/mnt/068/Libraries/?/init.lua;"
-    if not package.path:find("/mnt/068/Libraries/", 1, true) then
-      package.path = libraryPath .. package.path
+
+  -- Give MineOS a small library loader rooted on its own HDD.
+  local loaded = {
+    component = component, computer = computer,
+    unicode = unicode, event = event, term = term
+  }
+  local packageCompat = {loaded = loaded, path = "/Libraries/?.lua"}
+  _G.package = packageCompat
+  _G.require = function(name)
+    if loaded[name] ~= nil then return loaded[name] end
+    if name == "filesystem" then
+      name = "Filesystem"
+      if loaded[name] ~= nil then return loaded[name] end
     end
+    if type(name) ~= "string" or name:find("%.%.", 1, true) then
+      error("invalid library name: " .. tostring(name), 2)
+    end
+    local path = "/Libraries/" .. name .. ".lua"
+    local librarySource, libraryError = readFile(drive, path)
+    if not librarySource then error("unable to locate library " .. name .. ": " .. tostring(libraryError), 2) end
+    local libraryChunk, loadError = load(librarySource, "=" .. path, "t", _G)
+    if not libraryChunk then error(loadError, 2) end
+    local result = libraryChunk()
+    if result == nil then result = true end
+    loaded[name] = result
+    return result
   end
+
   local okLoad, chunk = pcall(load, source, "=/OS.lua", "t", _G)
   if not okLoad or type(chunk) ~= "function" then
     showMessage("MINEOS LOAD ERROR", {tostring(chunk)})
