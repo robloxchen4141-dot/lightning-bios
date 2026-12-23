@@ -1,4 +1,4 @@
--- LIGHTNING BIOS 1.4
+-- LIGHTNING BIOS 1.5
 -- Animated four-edge frame, shield emblem, hardware labels.
 -- Safe test build: does not replace EEPROM firmware.
 
@@ -20,7 +20,7 @@ if gpu then
   if ok and w and h then W, H = w, h end
 end
 
-local VERSION = "BIOS 1.4"
+local VERSION = "BIOS 1.5"
 local C = {
   black=0x07090E, panel=0x101722, panel2=0x182333,
   red=0xD7192D, darkRed=0x650D1B, gold=0xFFC928,
@@ -96,26 +96,65 @@ local function drawStaticLayout()
   end
 end
 
-local function drawFrame(tick)
-  -- Only repaint the four border rails; the center remains untouched.
+local borderReady = false
+local lastHead = nil
+local trailLength = 7
+local function edgePoint(pos)
   local perimeter = math.max(1, (W - 2) * 2 + (H - 2) * 2)
+  pos = pos % perimeter
+  if pos < W then
+    local x = pos + 1
+    return x, 1, (x == 1 or x == W) and "+" or "="
+  end
+  pos = pos - W
+  if pos < H - 1 then
+    local y = pos + 2
+    return W, y, (y == H) and "+" or "|"
+  end
+  pos = pos - (H - 1)
+  if pos < W - 1 then
+    local x = W - 1 - pos
+    return x, H, (x == 1) and "+" or "="
+  end
+  pos = pos - (W - 1)
+  local y = H - 1 - pos
+  return 1, y, (y == 1) and "+" or "|"
+end
+
+local function paintEdge(pos, fg)
+  local x, y, ch = edgePoint(pos)
+  put(x, y, ch, fg, C.black)
+end
+
+local function drawFrame(tick)
+  local perimeter = math.max(1, (W - 2) * 2 + (H - 2) * 2)
+  if not borderReady then
+    -- Draw the complete border exactly once.
+    for pos = 0, perimeter - 1 do paintEdge(pos, C.darkRed) end
+    borderReady = true
+  end
+
+  -- Restore only the previous light trail, then paint its new position.
+  if lastHead ~= nil then
+    for i = 0, trailLength do
+      paintEdge((lastHead - i) % perimeter, C.darkRed)
+    end
+  end
+
   local head = tick % perimeter
-  local function col(pos) return frameColor((pos - head) % perimeter) end
-  for x = 1, W do
-    put(x, 1, (x == 1 or x == W) and "+" or "=", col(x - 1), C.black)
-    local pBottom = (W - 1) + (H - 2) + (W - x)
-    put(x, H, (x == 1 or x == W) and "+" or "=", col(pBottom), C.black)
+  for i = trailLength, 0, -1 do
+    local distance = trailLength - i
+    local fg = distance == 0 and C.pale
+      or distance <= 2 and C.gold
+      or distance <= 4 and C.red
+      or C.darkRed
+    paintEdge((head - i) % perimeter, fg)
   end
-  for y = 2, H - 1 do
-    local pRight = (W - 1) + (y - 1)
-    local pLeft = (W - 1) + (H - 1) + (W - 1) + (H - y)
-    put(1, y, "|", col(pLeft), C.black)
-    put(W, y, "|", col(pRight), C.black)
-  end
+  lastHead = head
 end
 
 local function drawLogo(tick)
-  local gold = (tick % 4 < 2) and C.gold or C.pale
+  local gold = C.gold
   center(5, "       .--------.       ", C.red, C.panel)
   center(6, "      /          \\      ", C.red, C.panel)
   center(7, "     /    /\\     \\     ", C.red, C.panel)
@@ -130,9 +169,9 @@ end
 local function drawSplash()
   if not gpu then term.clear(); print("LIGHTNING BIOS 1.3"); return end
   drawStaticLayout()
+  drawLogo(0)
   for tick = 1, 28 do
     drawFrame(tick)
-    drawLogo(tick)
     center(16, "INITIALIZING HARDWARE", C.white, C.panel)
     local bw = math.max(8, math.min(W - 22, 36))
     local bx = math.floor((W - bw) / 2) + 1
@@ -215,11 +254,11 @@ local choices = {
 setHardwareLabels()
 drawStaticLayout()
 drawSplash()
+drawLogo(0)
 local selected, tick = 1, 0
 while true do
   tick = tick + 1
   drawFrame(tick)
-  drawLogo(tick)
   center(15, "SYSTEM BOOT SELECTION", C.white, C.panel)
   for i, item in ipairs(choices) do
     local y = 17 + (i - 1) * 2
