@@ -232,6 +232,8 @@ local function runPOST()
   statusLine(22, "MINEOS /OS.lua", drive ~= nil, drive and driveAddress:sub(1, 18) or "CHECK DRIVE")
   center(24, drive and "MINEOS DRIVE READY" or "MINEOS DRIVE NOT READY", drive and C.green or C.gold, C.panel)
   event.pull(1.5)
+  -- Remove only the temporary POST panel before drawing the boot menu.
+  fill(6, 15, W - 10, 10, " ", C.white, C.panel)
 end
 
 local function readFile(proxy, path)
