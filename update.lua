@@ -1,4 +1,4 @@
--- LIGHTNING BIOS 1.12 UPDATE MANAGER
+-- LIGHTNING BIOS 1.12 UPDATE MANAGER (download fix)
 -- Run from OpenOS: lua /home/lightning-update.lua
 -- Safe disk update: never flashes or erases the EEPROM.
 
@@ -55,18 +55,49 @@ end
 local function download()
   local internetAddress = component.list("internet")()
   if not internetAddress then return nil, "Internet card not found" end
+
   local internet = component.proxy(internetAddress)
-  local ok, handle, reason = pcall(internet.request, URL)
-  if not ok then return nil, handle end
-  if not handle then return nil, reason or "HTTP request failed" end
-  local chunks = {}
-  while true do
-    local success, chunk = pcall(handle)
-    if not success then return nil, chunk end
-    if chunk == nil then break end
-    chunks[#chunks + 1] = chunk
+  print("Connecting to GitHub...")
+  local called, iterator, responseCode, responseMessage = pcall(internet.request, URL)
+  if not called then
+    return nil, "Internet request error: " .. tostring(iterator)
   end
-  return table.concat(chunks)
+  if not iterator then
+    return nil, "GitHub request failed: " .. tostring(responseMessage or responseCode or "no response")
+  end
+  if type(responseCode) == "number" and responseCode ~= 200 then
+    return nil, "GitHub HTTP status " .. tostring(responseCode) .. ": " .. tostring(responseMessage or "")
+  end
+  if type(iterator) ~= "function" then
+    return nil, "Unexpected internet response type: " .. type(iterator)
+  end
+
+  local chunks = {}
+  local total = 0
+  while true do
+    local readOK, chunk, readReason = pcall(iterator)
+    if not readOK then
+      return nil, "Download read error: " .. tostring(chunk)
+    end
+    if chunk == nil then
+      if readReason then
+        return nil, "Download stream error: " .. tostring(readReason)
+      end
+      break
+    end
+    if type(chunk) ~= "string" then
+      return nil, "Invalid download chunk type: " .. type(chunk)
+    end
+    chunks[#chunks + 1] = chunk
+    total = total + #chunk
+    if total > 2000000 then
+      return nil, "Download exceeds 2 MB safety limit"
+    end
+  end
+
+  local result = table.concat(chunks)
+  print("Downloaded bytes: " .. tostring(#result))
+  return result
 end
 
 print("LIGHTNING BIOS 1.12 UPDATE")
