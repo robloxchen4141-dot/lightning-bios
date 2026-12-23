@@ -1,6 +1,6 @@
--- LIGHTNING BIOS 1.2
--- Animated frame edition for OpenComputers.
--- Safe test build: does not overwrite EEPROM firmware.
+-- LIGHTNING BIOS 1.3
+-- Animated four-edge frame, shield emblem, hardware labels.
+-- Safe test build: does not replace EEPROM firmware.
 
 local component = require("component")
 local computer = require("computer")
@@ -17,140 +17,154 @@ local gpu = gpuAddress and component.proxy(gpuAddress)
 local W, H = 80, 25
 if gpu then
   local ok, w, h = pcall(gpu.getResolution)
-  if ok then W, H = w, h end
+  if ok and w and h then W, H = w, h end
 end
 
+local VERSION = "BIOS 1.3"
 local C = {
-  black = 0x07090E, panel = 0x101722, panel2 = 0x182333,
-  red = 0xD7192D, deepRed = 0x650D1B, gold = 0xFFC928,
-  paleGold = 0xFFF0A0, white = 0xF2F5FA, muted = 0x91A0B4,
-  line = 0x3B485B, green = 0x55D995
+  black=0x07090E, panel=0x101722, panel2=0x182333,
+  red=0xD7192D, darkRed=0x650D1B, gold=0xFFC928,
+  pale=0xFFF0A0, white=0xF2F5FA, muted=0x91A0B4,
+  line=0x3B485B, green=0x55D995
 }
-local VERSION = "BIOS 1.2"
 
-local function setColors(fg, bg)
-  if gpu then
-    pcall(gpu.setForeground, fg or C.white)
-    pcall(gpu.setBackground, bg or C.black)
-  end
+local function colors(fg, bg)
+  if not gpu then return end
+  pcall(gpu.setForeground, fg or C.white)
+  pcall(gpu.setBackground, bg or C.black)
 end
 
 local function put(x, y, value, fg, bg)
-  if not gpu then return end
-  if x < 1 or y < 1 or x > W or y > H then return end
-  setColors(fg, bg)
-  pcall(gpu.set, math.floor(x), math.floor(y), tostring(value))
+  if not gpu or y < 1 or y > H then return end
+  local s = tostring(value)
+  if x < 1 then s = unicode.sub(s, 2 - x); x = 1 end
+  if x > W or unicode.len(s) == 0 then return end
+  local room = W - x + 1
+  if unicode.len(s) > room then s = unicode.sub(s, 1, room) end
+  colors(fg, bg)
+  pcall(gpu.set, math.floor(x), math.floor(y), s)
 end
 
 local function fill(x, y, w, h, ch, fg, bg)
   if not gpu or w < 1 or h < 1 then return end
-  setColors(fg, bg)
-  pcall(gpu.fill, x, y, w, h, ch or " ")
+  colors(fg, bg)
+  pcall(gpu.fill, math.floor(x), math.floor(y), math.floor(w), math.floor(h), ch or " ")
 end
 
 local function center(y, value, fg, bg)
   local s = tostring(value)
-  put(math.max(1, math.floor((W - unicode.len(s)) / 2) + 1), y, s, fg, bg)
+  put(math.floor((W - unicode.len(s)) / 2) + 1, y, s, fg, bg)
 end
 
-local function setLabels()
-  local eeprom = component.list("eeprom")()
-  local graphics = component.list("gpu")()
-  if eeprom and component.setLabel then pcall(component.setLabel, eeprom, "LIGHTNING BIOS") end
-  if graphics and component.setLabel then pcall(component.setLabel, graphics, "LIGHTNING RTX PRO 670000") end
+local function setHardwareLabels()
+  local eepromAddress = component.list("eeprom")()
+  if eepromAddress then
+    local chip = component.proxy(eepromAddress)
+    if chip and type(chip.setLabel) == "function" then
+      pcall(chip.setLabel, "LIGHTNING BIOS")
+    end
+  end
+  if gpu and type(gpu.setLabel) == "function" then
+    pcall(gpu.setLabel, "LIGHTNING RTX PRO 670000")
+  end
 end
 
--- Full perimeter animation: a moving gold highlight travels clockwise.
+local function frameColor(distance)
+  if distance == 0 then return C.pale end
+  if distance <= 2 then return C.gold end
+  if distance <= 6 then return C.red end
+  return C.darkRed
+end
+
 local function drawFrame(tick)
   fill(1, 1, W, H, " ", C.white, C.black)
+  fill(4, 3, W - 6, H - 5, " ", C.white, C.panel)
+  fill(4, 3, W - 6, 1, " ", C.white, C.darkRed)
+
   local perimeter = math.max(1, (W - 2) * 2 + (H - 2) * 2)
   local head = tick % perimeter
-  local function edgeColor(pos)
-    local d = (pos - head) % perimeter
-    if d == 0 then return C.paleGold end
-    if d <= 2 then return C.gold end
-    if d <= 5 then return C.red end
-    return C.deepRed
-  end
+  local function col(pos) return frameColor((pos - head) % perimeter) end
 
-  -- Top and bottom rails
   for x = 1, W do
-    local pTop = x - 1
+    put(x, 1, (x == 1 or x == W) and "+" or "=", col(x - 1), C.black)
     local pBottom = (W - 1) + (H - 2) + (W - x)
-    put(x, 1, (x == 1 or x == W) and "+" or "=", edgeColor(pTop), C.black)
-    put(x, H, (x == 1 or x == W) and "+" or "=", edgeColor(pBottom), C.black)
+    put(x, H, (x == 1 or x == W) and "+" or "=", col(pBottom), C.black)
   end
-
-  -- Left and right rails
   for y = 2, H - 1 do
-    local pLeft = (W - 1) + (H - 1) + (W - 1) + (H - y)
     local pRight = (W - 1) + (y - 1)
-    put(1, y, "|", edgeColor(pLeft), C.black)
-    put(W, y, "|", edgeColor(pRight), C.black)
+    local pLeft = (W - 1) + (H - 1) + (W - 1) + (H - y)
+    put(1, y, "|", col(pLeft), C.black)
+    put(W, y, "|", col(pRight), C.black)
   end
 
-  -- Side branding, vertically oriented, kept within the border.
-  local leftText = "LIGHTNING"
-  local rightText = VERSION
-  local ly = math.max(3, math.floor((H - unicode.len(leftText)) / 2))
-  for i = 1, unicode.len(leftText) do
-    local ch = unicode.sub(leftText, i, i)
-    local col = ((tick + i) % 4 == 0) and C.gold or C.red
-    put(2, ly + i - 1, ch, col, C.black)
-  end
-  local ry = math.max(3, math.floor((H - unicode.len(rightText)) / 2))
-  for i = 1, unicode.len(rightText) do
-    local ch = unicode.sub(rightText, i, i)
-    local col = ((tick + i + 2) % 4 == 0) and C.paleGold or C.red
-    put(W - 1, ry + i - 1, ch, col, C.black)
-  end
+  put(6, 3, "LIGHTNING SYSTEMS", C.white, C.darkRed)
+  local label = VERSION .. "  |  BOOT MANAGER"
+  put(W - unicode.len(label) - 5, 3, label, C.gold, C.darkRed)
 
-  -- Inner frame and title rail
-  fill(4, 3, W - 6, H - 5, " ", C.white, C.panel)
-  fill(4, 3, W - 6, 1, " ", C.white, C.deepRed)
-  put(6, 3, "LIGHTNING SYSTEMS", C.white, C.deepRed)
-  local rightLabel = VERSION .. "  |  BOOT MANAGER"
-  put(W - 5 - unicode.len(rightLabel), 3, rightLabel, C.gold, C.deepRed)
+  -- Vertical branding on both side rails.
+  local left = "LIGHTNING"
+  local right = VERSION
+  local startL = math.max(3, math.floor((H - unicode.len(left)) / 2))
+  local startR = math.max(3, math.floor((H - unicode.len(right)) / 2))
+  for i = 1, unicode.len(left) do
+    local fg = ((tick + i) % 5 < 2) and C.gold or C.red
+    put(2, startL + i - 1, unicode.sub(left, i, i), fg, C.black)
+  end
+  for i = 1, unicode.len(right) do
+    local fg = ((tick + i + 2) % 5 < 2) and C.pale or C.red
+    put(W - 1, startR + i - 1, unicode.sub(right, i, i), fg, C.black)
+  end
 end
 
 local function drawLogo(tick)
-  local pulse = (tick % 2 == 0) and C.gold or C.paleGold
-  center(5, "       /------\\       ", C.red, C.panel)
-  center(6, "      /        \\      ", C.red, C.panel)
-  center(7, "     |    /\\    |     ", C.red, C.panel)
-  center(8, "     |   /  \\   |     ", pulse, C.panel)
-  center(9, "      \\  \\/  /      ", C.red, C.panel)
-  center(10, "       \\____/       ", C.red, C.panel)
-  center(11, "LIGHTNING BIOS", C.white, C.panel)
-  center(12, "ADVANCED BOOT FIRMWARE", C.muted, C.panel)
+  local gold = (tick % 4 < 2) and C.gold or C.pale
+  center(5, "       .--------.       ", C.red, C.panel)
+  center(6, "      /          \\      ", C.red, C.panel)
+  center(7, "     /    /\\     \\     ", C.red, C.panel)
+  center(8, "    |    /  \\     |    ", gold, C.panel)
+  center(9, "    |     \\/      |    ", gold, C.panel)
+  center(10, "     \\            /     ", C.red, C.panel)
+  center(11, "      '----------'      ", C.red, C.panel)
+  center(12, "LIGHTNING BIOS", C.white, C.panel)
+  center(13, "ADVANCED BOOT FIRMWARE", C.muted, C.panel)
 end
 
-local function splash()
-  if not gpu then
-    term.clear()
-    print("LIGHTNING BIOS 1.2 - Starting...")
-    return
-  end
-  for tick = 1, 32 do
+local function drawSplash()
+  if not gpu then term.clear(); print("LIGHTNING BIOS 1.3"); return end
+  for tick = 1, 28 do
     drawFrame(tick)
     drawLogo(tick)
-    center(15, "INITIALIZING HARDWARE", C.white, C.panel)
-    local barW = math.max(10, math.min(W - 22, 38))
-    local bx = math.floor((W - barW) / 2) + 1
-    fill(bx, 17, barW, 1, "-", C.line, C.panel2)
-    fill(bx, 17, math.floor(barW * tick / 32), 1, "=", C.gold, C.panel2)
-    center(19, "PLEASE WAIT", C.muted, C.panel)
-    center(H - 3, "SECURE FIRMWARE INTERFACE", C.muted, C.panel)
-    event.pull(0.06)
+    center(16, "INITIALIZING HARDWARE", C.white, C.panel)
+    local bw = math.max(8, math.min(W - 22, 36))
+    local bx = math.floor((W - bw) / 2) + 1
+    fill(bx, 18, bw, 1, "-", C.line, C.panel2)
+    fill(bx, 18, math.floor(bw * tick / 28), 1, "=", C.gold, C.panel2)
+    center(H - 3, "LIGHTNING FIRMWARE INTERFACE", C.muted, C.panel)
+    event.pull(0.07)
   end
+end
+
+local function showMessage(title, lines)
+  if gpu then
+    drawFrame(0)
+    center(7, title, C.gold, C.panel)
+    for i, line in ipairs(lines) do put(7, 9 + i, tostring(line), C.white, C.panel) end
+    center(H - 3, "PRESS ANY KEY TO RETURN", C.muted, C.panel)
+  else
+    term.clear(); print(title)
+    for _, line in ipairs(lines) do print(line) end
+  end
+  event.pull("key_down")
 end
 
 local function findMineOS()
   for address in component.list("filesystem") do
-    local proxy = component.proxy(address)
-    if proxy then
-      local ok, label = pcall(proxy.getLabel)
-      if ok and label == "MineOS HDD" and proxy.exists("/OS.lua") then return address, proxy end
+    local drive = component.proxy(address)
+    if drive then
+      local ok, label = pcall(drive.getLabel)
+      if ok and label == "MineOS HDD" and drive.exists("/OS.lua") then
+        return address, drive
+      end
     end
   end
 end
@@ -158,96 +172,71 @@ end
 local function readFile(proxy, path)
   local handle, reason = proxy.open(path, "r")
   if not handle then return nil, reason end
-  local parts = {}
+  local chunks = {}
   while true do
     local data, err = proxy.read(handle, 4096)
     if not data then
       if err then pcall(proxy.close, handle); return nil, err end
       break
     end
-    parts[#parts + 1] = data
+    chunks[#chunks + 1] = data
   end
-  proxy.close(handle)
-  return table.concat(parts)
-end
-
-local function messageScreen(title, lines)
-  if gpu then
-    drawFrame(0)
-    center(7, title, C.gold, C.panel)
-    for i, line in ipairs(lines) do put(7, 9 + i, tostring(line):sub(1, W - 16), C.white, C.panel) end
-    center(H - 4, "PRESS ANY KEY TO RETURN", C.muted, C.panel)
-  else
-    term.clear(); print(title)
-    for _, line in ipairs(lines) do print(line) end
-    print("Press any key to return.")
-  end
-  event.pull("key_down")
+  pcall(proxy.close, handle)
+  return table.concat(chunks)
 end
 
 local function startMineOS()
   local address, drive = findMineOS()
-  if not drive then
-    messageScreen("MINEOS NOT FOUND", {"MineOS HDD or /OS.lua was not found."})
-    return
-  end
-  local source, readError = readFile(drive, "/OS.lua")
-  if not source then messageScreen("MINEOS READ ERROR", {tostring(readError)}); return end
-
-  local eepromAddress = component.list("eeprom")()
-  local eeprom = eepromAddress and component.proxy(eepromAddress)
-  local oldData
-  if eeprom and type(eeprom.getData) == "function" then
-    local ok, value = pcall(eeprom.getData)
-    if ok then oldData = value end
-    pcall(eeprom.setData, address)
-  end
+  if not drive then showMessage("MINEOS NOT FOUND", {"MineOS HDD or /OS.lua was not found."}); return end
+  local source, reason = readFile(drive, "/OS.lua")
+  if not source then showMessage("MINEOS READ ERROR", {tostring(reason)}); return end
 
   _G.component, _G.computer, _G.unicode = component, computer, unicode
-  local loaded, chunk = pcall(load, source, "=/OS.lua", "t", _G)
-  local ok, runError
-  if loaded and chunk then ok, runError = xpcall(chunk, debug.traceback)
-  else ok, runError = false, chunk end
-  if eeprom and oldData ~= nil then pcall(eeprom.setData, oldData) end
-  if not ok then messageScreen("MINEOS BOOT ERROR", {tostring(runError)}) end
+  local okLoad, chunk = pcall(load, source, "=/OS.lua", "t", _G)
+  if not okLoad or type(chunk) ~= "function" then
+    showMessage("MINEOS LOAD ERROR", {tostring(chunk)})
+    return
+  end
+  local okRun, runError = xpcall(chunk, debug.traceback)
+  if not okRun then showMessage("MINEOS BOOT ERROR", {tostring(runError)}) end
 end
 
 local function startNexus()
-  local ok, result = pcall(dofile, "/home/nexus-os/system/desktop.lua")
-  if not ok then messageScreen("NEXUS START ERROR", {tostring(result), "Check the NEXUS installation path."}) end
+  local ok, reason = pcall(dofile, "/home/nexus-os/system/desktop.lua")
+  if not ok then showMessage("NEXUS START ERROR", {tostring(reason)}) end
 end
 
-local options = {
-  {label = "START NEXUS OS", detail = "Launch the NEXUS desktop", action = startNexus},
-  {label = "START MINEOS", detail = "Boot MineOS from its dedicated HDD", action = startMineOS},
-  {label = "RESTART COMPUTER", detail = "Restart this OpenComputers machine", action = function() computer.shutdown(true) end}
+local choices = {
+  {name="START NEXUS OS", hint="Launch the NEXUS desktop", run=startNexus},
+  {name="START MINEOS", hint="Start MineOS from its HDD", run=startMineOS},
+  {name="RESTART COMPUTER", hint="Restart this computer", run=function() computer.shutdown(true) end}
 }
 
+setHardwareLabels()
+drawSplash()
 local selected, tick = 1, 0
-setLabels()
-splash()
 while true do
   tick = tick + 1
   drawFrame(tick)
   drawLogo(tick)
-  center(14, "SYSTEM BOOT SELECTION", C.white, C.panel)
-  for i, option in ipairs(options) do
-    local y = 16 + (i - 1) * 2
+  center(15, "SYSTEM BOOT SELECTION", C.white, C.panel)
+  for i, item in ipairs(choices) do
+    local y = 17 + (i - 1) * 2
     local bg = (i == selected) and C.red or C.panel2
     fill(7, y, W - 12, 1, " ", C.white, bg)
-    put(9, y, (i == selected and ">> " or "   ") .. option.label, (i == selected and C.gold or C.white), bg)
+    put(9, y, (i == selected and ">> " or "   ") .. item.name, C.white, bg)
   end
   center(H - 4, "W/S OR ARROWS: SELECT     ENTER: BOOT     1-3: QUICK SELECT", C.muted, C.panel)
-  center(H - 2, "LIGHTNING BIOS 1.2  |  SYSTEM READY", C.green, C.black)
+  center(H - 2, VERSION .. "  |  SYSTEM READY", C.green, C.black)
 
   local _, _, char, code = event.pull(0.12, "key_down")
   if char then
-    if char == string.byte("1") then selected = 1; options[selected].action()
-    elseif char == string.byte("2") then selected = 2; options[selected].action()
-    elseif char == string.byte("3") then selected = 3; options[selected].action()
-    elseif char == 13 then options[selected].action()
+    if char == string.byte("1") then selected = 1; choices[selected].run()
+    elseif char == string.byte("2") then selected = 2; choices[selected].run()
+    elseif char == string.byte("3") then selected = 3; choices[selected].run()
+    elseif char == 13 then choices[selected].run()
     elseif char == string.byte("w") or char == string.byte("W") or code == 200 then selected = math.max(1, selected - 1)
-    elseif char == string.byte("s") or char == string.byte("S") or code == 208 then selected = math.min(#options, selected + 1)
+    elseif char == string.byte("s") or char == string.byte("S") or code == 208 then selected = math.min(#choices, selected + 1)
     end
   end
 end
